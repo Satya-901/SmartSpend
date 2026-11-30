@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">SmartSpend</string>
+    <string name="widget_overview_desc">Financial overview, available balance, income, expenses, and savings.</string>
+    <string name="widget_balance_desc">Account balances across cash, bank, and investments.</string>
+    <string name="widget_expense_desc">Expense burn rate for today, this week, and this month.</string>
+    <string name="widget_budget_desc">Monthly budget progress, spent, and remaining limit.</string>
+    <string name="widget_recent_desc">Latest income and expense transactions ledger.</string>
+    <string name="widget_savings_desc">Savings goal progress and milestone completion.</string>
+    <string name="widget_quick_add_desc">Instant one-tap shortcuts to add expense, income, or transfer.</string>
+</resources>

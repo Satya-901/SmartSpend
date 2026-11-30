@@ -1,0 +1,109 @@
+name: Build & Download SmartSpend APK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Build Type (debug = ready-to-install APK, release = requires signing secrets)'
+        required: true
+        default: 'debug'
+        type: choice
+        options:
+          - debug
+          - release
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build SmartSpend Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Prepare Debug Keystore
+        run: |
+          if [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          elif [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Run Unit Tests
+        run: gradle :app:testDebugUnitTest --no-daemon
+
+      - name: Prepare Downloadable APK
+        run: |
+          mkdir -p release-outputs
+          cp app/build/outputs/apk/debug/app-debug.apk release-outputs/SmartSpend-debug.apk
+
+      - name: Build Signed Release APK & AAB (Optional)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          BUILD_TYPE: ${{ github.event.inputs.build_type || 'debug' }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            gradle assembleRelease bundleRelease --no-daemon
+            if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+              cp app/build/outputs/apk/release/app-release.apk release-outputs/SmartSpend-release.apk
+            fi
+            if [ -f app/build/outputs/bundle/release/app-release.aab ]; then
+              cp app/build/outputs/bundle/release/app-release.aab release-outputs/SmartSpend-release.aab
+            fi
+          elif [ "$BUILD_TYPE" = "release" ]; then
+            echo "Release build selected, but KEYSTORE_BASE64, STORE_PASSWORD, or KEY_PASSWORD secrets are missing. Using debug APK only."
+          fi
+
+      - name: Upload APK to Workflow Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmartSpend-APK
+          path: release-outputs/*
+          retention-days: 30
+
+      - name: Publish APK to GitHub Releases
+        if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: SmartSpend v1.0.${{ github.run_number }}
+          make_latest: true
+          body: |
+            ### Download & Install SmartSpend on Android
+            1. Tap **`SmartSpend-debug.apk`** under **Assets** below to download the app.
+            2. Open the downloaded `.apk` file on your Android phone.
+            3. If prompted, allow **"Install from unknown sources"** and tap **Install**.
+
+            Built automatically from commit `${{ github.sha }}`.
+          files: release-outputs/*
